@@ -59,7 +59,9 @@ const newLevel = n => ({
 });
 
 const L = () => levels[cur];
-const letter = i => String.fromCharCode(65 + i % 26);
+// A, B, ... Z, AA, AB, ...
+const letter = i =>
+  (i >= 26 ? letter(Math.floor(i / 26) - 1) : '') + String.fromCharCode(65 + (i % 26));
 const act = (l, mx, my) =>
   mx >= 0 &&
   my >= 0 &&
@@ -2024,9 +2026,41 @@ $('fpng').onclick = () => {
   const f = F();
   const fc = 104;
   const pad = 36;
-  const foot = 104;
+  const W = f.gw * fc + pad * 2;
+  const font = 'system-ui, sans-serif';
+
+  const stats = [
+    `${f.gw}×${f.gh} grid`,
+    ...summaryText(floorSummary(f)).split(' · '),
+    f.note
+  ].filter(Boolean);
+  const used = [...new Set(f.placed.map(p => p.rid))]
+    .map(id => ({ i: roomIndex(id), l: roomById(id) }))
+    .sort((a, b) => a.i - b.i)
+    .map(o => `${letter(o.i)} ${o.l.name || 'Untitled'}`);
+
+  // Wrap the footer text so long room lists stay readable.
+  const m = document.createElement('canvas').getContext('2d');
+  m.font = `16px ${font}`;
+  const wrap = items => {
+    const lines = [];
+    let line = '';
+    items.forEach(t => {
+      const next = line ? line + ' · ' + t : t;
+      if (line && m.measureText(next).width > W - pad * 2) {
+        lines.push(line);
+        line = t;
+      } else line = next;
+    });
+    if (line) lines.push(line);
+    return lines;
+  };
+  const statLines = wrap(stats);
+  const roomLines = wrap(used);
+  const foot = 52 + (statLines.length + roomLines.length) * 22 + 16;
+
   const c = document.createElement('canvas');
-  c.width = f.gw * fc + pad * 2;
+  c.width = W;
   c.height = f.gh * fc + pad * 2 + foot;
   const g = c.getContext('2d');
 
@@ -2038,23 +2072,21 @@ $('fpng').onclick = () => {
   g.textAlign = 'left';
   g.textBaseline = 'alphabetic';
   g.fillStyle = '#242422';
-  g.font = '700 26px system-ui, sans-serif';
+  g.font = `700 26px ${font}`;
   g.fillText(f.name || 'Floor ' + (curFloor + 1), pad, y0 + 6);
 
   g.fillStyle = '#77756e';
-  g.font = '16px system-ui, sans-serif';
-  g.fillText(
-    `${f.gw}×${f.gh} grid · ${summaryText(floorSummary(f))}${f.note ? ' · ' + f.note : ''}`,
-    pad,
-    y0 + 34
-  );
-
-  const used = [...new Set(f.placed.map(p => p.rid))]
-    .map(id => ({ i: roomIndex(id), l: roomById(id) }))
-    .sort((a, b) => a.i - b.i)
-    .map(o => `${letter(o.i)} ${o.l.name || 'Untitled'}`)
-    .join('  ·  ');
-  g.fillText(used.slice(0, 150), pad, y0 + 60);
+  g.font = `16px ${font}`;
+  let y = y0 + 36;
+  statLines.forEach(t => {
+    g.fillText(t, pad, y);
+    y += 22;
+  });
+  g.fillStyle = '#242422';
+  roomLines.forEach(t => {
+    g.fillText(t, pad, y);
+    y += 22;
+  });
 
   const a = document.createElement('a');
   a.download = (f.name || 'floor-' + (curFloor + 1)).replace(/\s+/g, '-') + '.png';
