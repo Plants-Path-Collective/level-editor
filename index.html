@@ -10,28 +10,60 @@
 <div class="app">
 <aside>
   <div class="brand">Level <span>Editor</span></div>
-  <div class="scroll">
-    <section>
-      <div class="sh"><h3>Levels</h3><div class="row" style="gap:0"><button class="ib" id="addLv" title="New level">+</button><button class="ib" id="dupLv" title="Duplicate">⧉</button><button class="ib" id="delLv" title="Delete">✕</button></div></div>
-      <div id="levels"></div>
-    </section>
-    <section><h3>Current level</h3>
-      <input type="text" id="name" placeholder="Name (e.g. Combat)">
-      <input type="text" id="note" placeholder="Note (e.g. bridge over void)">
-    </section>
-    <section><h3>Modules · 13×13 tiles</h3>
-      <div class="stepper"><span>Width</span><div><button id="wm">−</button><b id="wv"></b><button id="wp">+</button></div></div>
-      <div class="stepper"><span>Height</span><div><button id="hm">−</button><b id="hv"></b><button id="hp">+</button></div></div>
-      <div class="mods" id="mods"></div>
-      <div class="hint">Click a module to enable or disable it (L-shaped rooms).</div>
-    </section>
+  <div class="tabs">
+    <button class="tab on" id="tabRooms">Rooms</button>
+    <button class="tab" id="tabFloors">Floors</button>
   </div>
-  <div class="foot">
-    <button class="primary" id="png">Export current level (PNG)</button>
-    <div class="row"><button id="saveJson">Save JSON</button><button id="loadJson">Load JSON</button></div>
-    <input type="file" id="file" accept=".json" hidden>
+
+  <div class="side" id="roomSide">
+    <div class="scroll">
+      <section>
+        <div class="sh"><h3>Levels</h3><div class="row" style="gap:0"><button class="ib" id="addLv" title="New level">+</button><button class="ib" id="dupLv" title="Duplicate">⧉</button><button class="ib" id="delLv" title="Delete">✕</button></div></div>
+        <div id="levels"></div>
+      </section>
+      <section><h3>Current level</h3>
+        <input type="text" id="name" placeholder="Name (e.g. Combat)">
+        <input type="text" id="note" placeholder="Note (e.g. bridge over void)">
+      </section>
+      <section><h3>Modules · 13×13 tiles</h3>
+        <div class="stepper"><span>Width</span><div><button id="wm">−</button><b id="wv"></b><button id="wp">+</button></div></div>
+        <div class="stepper"><span>Height</span><div><button id="hm">−</button><b id="hv"></b><button id="hp">+</button></div></div>
+        <div class="mods" id="mods"></div>
+        <div class="hint">Click a module to enable or disable it (L-shaped rooms).</div>
+      </section>
+    </div>
+    <div class="foot">
+      <button class="primary" id="png">Export current level (PNG)</button>
+      <div class="row"><button id="saveJson">Save JSON</button><button id="loadJson">Load JSON</button></div>
+    </div>
+  </div>
+
+  <div class="side" id="floorSide" hidden>
+    <div class="scroll">
+      <section>
+        <div class="sh"><h3>Floors</h3><div class="row" style="gap:0"><button class="ib" id="addFl" title="New floor">+</button><button class="ib" id="dupFl" title="Duplicate">⧉</button><button class="ib" id="delFl" title="Delete">✕</button></div></div>
+        <div id="floors"></div>
+      </section>
+      <section><h3>Current floor</h3>
+        <input type="text" id="fname" placeholder="Name (e.g. Sewers 1)">
+        <input type="text" id="fnote" placeholder="Note (e.g. no stairs, miniboss)">
+        <div class="stepper"><span>Columns</span><div><button id="fwm">−</button><b id="fwv"></b><button id="fwp">+</button></div></div>
+        <div class="stepper"><span>Rows</span><div><button id="fhm">−</button><b id="fhv"></b><button id="fhp">+</button></div></div>
+        <div class="stepper"><span>Zoom</span><div><input type="range" id="fzoom" min="24" max="120" step="2"><button id="ffit" style="width:auto;padding:0 8px">Fit</button></div></div>
+      </section>
+      <section><h3>Rooms · drag onto the grid</h3>
+        <div id="palette"></div>
+        <div class="hint">One grid cell = one module. Drag placed rooms to move them. <b>R</b> rotates, <b>E</b> marks the entry, <b>Del</b> removes (or right-click).</div>
+        <div class="hint">Door dots: <span class="dot" style="background:#2fae62"></span> lined up · <span class="dot" style="background:#dc4444"></span> against a wall · <span class="dot" style="background:#f0a020"></span> leads nowhere</div>
+      </section>
+    </div>
+    <div class="foot">
+      <button class="primary" id="fpng">Export floor (PNG)</button>
+      <div class="row"><button id="fSaveJson">Save JSON</button><button id="fLoadJson">Load JSON</button></div>
+    </div>
   </div>
 </aside>
+
 <main id="stage">
   <div class="toolbar">
     <div id="tools"></div>
@@ -44,7 +76,24 @@
   <div class="chip" id="info"></div>
   <div class="legend" id="legend"></div>
 </main>
+
+<main id="fstage" hidden>
+  <div class="toolbar" id="ftoolbar">
+    <button class="ib" id="frot" title="Rotate selected room (R)">↻</button>
+    <button class="ib" id="fentry" title="Mark selected room as entry (E)" style="font-size:12px;font-weight:700">IN</button>
+    <button class="ib" id="fdel" title="Remove selected room (Del)">✕</button>
+    <div class="div"></div>
+    <button class="ib" id="fundo" title="Undo (Ctrl+Z)">↶</button>
+    <button class="ib" id="fredo" title="Redo (Ctrl+Shift+Z)">↷</button>
+    <button class="ib" id="fclear" title="Clear floor">⌫</button>
+    <div class="div"></div>
+    <button class="ib" id="fconn" title="Show door connections">⇄</button>
+  </div>
+  <div class="canvaswrap"><canvas id="fcv"></canvas></div>
+  <div class="chip" id="finfo"></div>
+</main>
 </div>
+<input type="file" id="file" accept=".json" hidden>
 <script src="script.js"></script>
 </body>
 </html>

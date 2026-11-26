@@ -518,3 +518,115 @@ canvas {
     width: 200px;
   }
 }
+
+/* Tabs, floors and room palette */
+[hidden] {
+  display: none !important;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.tabs {
+  display: flex;
+  gap: 6px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tab {
+  flex: 1;
+  font-weight: 600;
+}
+
+.tab.on {
+  background: var(--accsoft);
+  border-color: var(--acc);
+  color: var(--acc);
+}
+
+#palette {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pal {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 6px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.pal:hover {
+  background: var(--hover);
+  border-color: var(--line);
+}
+
+.pal canvas {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.pal .pt {
+  min-width: 0;
+  flex: 1;
+}
+
+.pal .pt b,
+.pal .pt small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pal .pt small {
+  color: var(--mute);
+  font-size: 11px;
+}
+
+.dragghost {
+  position: fixed;
+  z-index: 50;
+  width: 64px;
+  pointer-events: none;
+  opacity: 0.9;
+  transform: translate(-50%, -50%);
+  border-radius: 8px;
+  background: #f1eee7;
+  box-shadow: var(--shadow);
+}
+
+.dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  vertical-align: -1px;
+}
+
+.stepper input[type="range"] {
+  width: 92px;
+}
+
+#ftoolbar .ib.on {
+  background: var(--accsoft);
+  color: var(--acc);
+}
+
+#fcv {
+  cursor: default;
+}
