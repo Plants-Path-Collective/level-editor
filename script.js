@@ -1,4 +1,6 @@
-const M = 13; // tiles per module side
+const M = 12; // floor tiles per module side (even: doors are 2 tiles wide)
+const P = M + 1; // module pitch: 12 floor tiles + 1 wall tile, walls are shared between neighbours
+const lat = v => Math.floor(v / M) * P + 1 + (v % M); // data tile index -> position in the wall lattice
 const OBJECTS = new Set(['c', 's', 'e', 'B', 'x']);
 const TOOLS = [
   // id, label, color, object/tile code, shortcut key
@@ -47,6 +49,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 const newLevel = n => ({
   id: uid(),
+  ts: M,
   name: n || '',
   note: '',
   mw: 1,
@@ -123,6 +126,23 @@ function ensureIds() {
 
 function normalizeLevel(l) {
   l.id ||= uid();
+
+  // Legacy rooms used 13x13 tiles per module: drop the last row/column of each module.
+  if (!l.ts) {
+    const OLD = 13;
+    const conv = o => {
+      const r = {};
+      for (const k in o || {}) {
+        const [x, y] = k.split(',').map(Number);
+        if (x % OLD >= M || y % OLD >= M) continue;
+        r[Math.floor(x / OLD) * M + (x % OLD) + ',' + (Math.floor(y / OLD) * M + (y % OLD))] = o[k];
+      }
+      return r;
+    };
+    l.cells = conv(l.cells);
+    l.objects = conv(l.objects);
+    l.ts = M;
+  }
   l.cells ||= {};
   l.objects ||= {};
   l.doors ||= [];
@@ -199,8 +219,8 @@ function stats(l) {
 // Drawing
 // Draws one tile with the same look as the toolbar icons (24-unit icon space for objects)
 function tile(g, t, x, y, cs, overlay = false) {
-  const px = x * cs;
-  const py = y * cs;
+  const px = lat(x) * cs;
+  const py = lat(y) * cs;
   const u = cs / 24;
   const h = (x * 37 + y * 11) % 17;
 
@@ -403,16 +423,18 @@ function drawExit(g, x, y, size) {
 }
 
 // Draws one door slot. kind: '' normal, 'l' locked, 'd' destructible wall.
+// Draws one door in its wall tile: 2 tiles long, 1 tile thick.
+// kind: '' normal, 'l' locked, 'd' destructible wall.
 function drawDoor(g, kind, x, y, horiz, cs) {
   const st = DOOR_STYLE[kind];
-  const rw = horiz ? cs : cs * 0.5;
-  const rh = horiz ? cs * 0.5 : cs;
+  const rw = horiz ? cs * 2 : cs;
+  const rh = horiz ? cs : cs * 2;
 
   g.save();
   g.fillStyle = st.fill;
   g.strokeStyle = st.stroke;
-  g.lineWidth = 1.5;
-  if (kind === 'd') g.setLineDash([cs * 0.14, cs * 0.1]);
+  g.lineWidth = Math.max(1, cs * 0.08);
+  if (kind === 'd') g.setLineDash([cs * 0.3, cs * 0.2]);
   g.fillRect(x - rw / 2, y - rh / 2, rw, rh);
   g.strokeRect(x - rw / 2, y - rh / 2, rw, rh);
   g.setLineDash([]);
@@ -421,9 +443,9 @@ function drawDoor(g, kind, x, y, horiz, cs) {
     // Keyhole
     g.fillStyle = '#e8f1fb';
     g.beginPath();
-    g.arc(x, y - cs * 0.04, cs * 0.09, 0, Math.PI * 2);
+    g.arc(x, y - cs * 0.1, cs * 0.22, 0, Math.PI * 2);
     g.fill();
-    g.fillRect(x - cs * 0.03, y, cs * 0.06, cs * 0.14);
+    g.fillRect(x - cs * 0.07, y, cs * 0.14, cs * 0.34);
   } else if (kind === 'd') {
     // Crack across the wall
     const pts = [
@@ -432,13 +454,13 @@ function drawDoor(g, kind, x, y, horiz, cs) {
       [0.05, -0.2],
       [0.3, 0.4]
     ];
-    g.lineWidth = 1.4;
+    g.lineWidth = Math.max(1, cs * 0.1);
     g.lineCap = 'round';
     g.lineJoin = 'round';
     g.beginPath();
     pts.forEach(([u, v], i) => {
-      const px = horiz ? x + u * cs : x + v * cs * 0.5;
-      const py = horiz ? y + v * cs * 0.5 : y + u * cs;
+      const px = horiz ? x + u * cs * 2 : x + v * cs;
+      const py = horiz ? y + v * cs : y + u * cs * 2;
       i ? g.lineTo(px, py) : g.moveTo(px, py);
     });
     g.stroke();
@@ -487,22 +509,71 @@ function drawVendorBag(g, x, y, size) {
 // Draws the level at a given tile size. Returns canvas size.
 function draw(c, l, cs, opts = {}) {
   const pad = opts.pad ?? cs * 0.7;
-  const W = l.mw * M * cs;
-  const H = l.mh * M * cs;
-  const x0 = pad;
-  const y0 = pad;
+  const LW = l.mw * P + 1; // size in tiles, walls included
+  const LH = l.mh * P + 1;
+  const W = LW * cs;
+  const H = LH * cs;
   const g = c;
 
   g.save();
-  g.translate(x0, y0);
+  g.translate(pad, pad);
 
+  // Every position of the lattice is a tile: floor, shared wall or open seam.
+  const kindAt = (i, j) => {
+    const ci = i % P;
+    const cj = j % P;
+    const mi = Math.floor(i / P);
+    const mj = Math.floor(j / P);
+    if (ci && cj) return act(l, mi, mj) ? 'f' : '';
+    if (!ci && cj) {
+      const a = act(l, mi - 1, mj);
+      const b = act(l, mi, mj);
+      return a && b ? 's' : a || b ? 'w' : '';
+    }
+    if (ci && !cj) {
+      const a = act(l, mi, mj - 1);
+      const b = act(l, mi, mj);
+      return a && b ? 's' : a || b ? 'w' : '';
+    }
+    const n = [
+      act(l, mi - 1, mj - 1),
+      act(l, mi, mj - 1),
+      act(l, mi - 1, mj),
+      act(l, mi, mj)
+    ].filter(Boolean).length;
+    return n === 4 ? 's' : n ? 'w' : '';
+  };
+
+  for (let j = 0; j < LH; j++) {
+    for (let i = 0; i < LW; i++) {
+      const k = kindAt(i, j);
+      if (!k) continue;
+
+      if (k === 'w') {
+        g.fillStyle = '#3d3d39';
+        g.fillRect(i * cs, j * cs, cs, cs);
+        if (cs >= 10) {
+          g.strokeStyle = '#575751';
+          g.lineWidth = 1;
+          g.strokeRect(i * cs + 0.5, j * cs + 0.5, cs - 1, cs - 1);
+        }
+      } else {
+        g.fillStyle = '#f1eee7';
+        g.fillRect(i * cs, j * cs, cs, cs);
+        if (cs >= 10) {
+          g.strokeStyle = '#d6d2c8';
+          g.lineWidth = 1;
+          g.strokeRect(i * cs + 0.5, j * cs + 0.5, cs, cs);
+        }
+      }
+    }
+  }
+
+  // Tile content of every active module.
   const cell = (x, y) => l.cells[x + ',' + y] || '';
   for (let my = 0; my < l.mh; my++) {
     for (let mx = 0; mx < l.mw; mx++) {
       if (!act(l, mx, my)) continue;
-
-      g.fillStyle = '#f1eee7';
-      g.fillRect(mx * M * cs, my * M * cs, M * cs, M * cs);
 
       for (let j = 0; j < M; j++) {
         for (let i = 0; i < M; i++) {
@@ -523,8 +594,8 @@ function draw(c, l, cs, opts = {}) {
     const [x, y] = k.split(',').map(Number);
     if (!act(l, Math.floor(x / M), Math.floor(y / M))) continue;
 
-    const bx = (x + 0.5) * cs;
-    const by = (y + 0.5) * cs;
+    const bx = (lat(x) + 0.5) * cs;
+    const by = (lat(y) + 0.5) * cs;
     const br = cs * 1.5;
 
     g.fillStyle = 'rgba(0,0,0,.15)';
@@ -553,7 +624,7 @@ function draw(c, l, cs, opts = {}) {
     g.restore();
   }
 
-  // Draw dashed module boundaries.
+  // Dashed line through the open seam between modules of the same room.
   g.strokeStyle = '#777';
   g.lineWidth = 1.2;
   g.setLineDash([cs * 0.3, cs * 0.2]);
@@ -564,14 +635,14 @@ function draw(c, l, cs, opts = {}) {
 
       if (act(l, mx + 1, my)) {
         g.beginPath();
-        g.moveTo((mx + 1) * M * cs, my * M * cs);
-        g.lineTo((mx + 1) * M * cs, (my + 1) * M * cs);
+        g.moveTo(((mx + 1) * P + 0.5) * cs, (my * P + 1) * cs);
+        g.lineTo(((mx + 1) * P + 0.5) * cs, ((my + 1) * P) * cs);
         g.stroke();
       }
       if (act(l, mx, my + 1)) {
         g.beginPath();
-        g.moveTo(mx * M * cs, (my + 1) * M * cs);
-        g.lineTo((mx + 1) * M * cs, (my + 1) * M * cs);
+        g.moveTo((mx * P + 1) * cs, ((my + 1) * P + 0.5) * cs);
+        g.lineTo(((mx + 1) * P) * cs, ((my + 1) * P + 0.5) * cs);
         g.stroke();
       }
     }
@@ -579,62 +650,37 @@ function draw(c, l, cs, opts = {}) {
 
   g.setLineDash([]);
 
-  // Draw outer walls and collect possible door locations.
-  g.strokeStyle = '#2a2a28';
-  g.lineWidth = Math.max(1.5, cs * 0.22);
-  g.lineCap = 'square';
+  // Door locations: the middle of every outer wall, between floor tiles 5 and 6.
   const slots = [];
-
   for (let my = 0; my < l.mh; my++) {
     for (let mx = 0; mx < l.mw; mx++) {
       if (!act(l, mx, my)) continue;
 
-      const L0 = mx * M * cs;
-      const T = my * M * cs;
-      const R = L0 + M * cs;
-      const B = T + M * cs;
-      const seg = (a, b, c2, d) => {
-        g.beginPath();
-        g.moveTo(a, b);
-        g.lineTo(c2, d);
-        g.stroke();
-      };
-
-      if (!act(l, mx, my - 1)) {
-        seg(L0, T, R, T);
-        slots.push([mx, my, 'n', (L0 + R) / 2, T]);
-      }
-      if (!act(l, mx, my + 1)) {
-        seg(L0, B, R, B);
-        slots.push([mx, my, 's', (L0 + R) / 2, B]);
-      }
-      if (!act(l, mx - 1, my)) {
-        seg(L0, T, L0, B);
-        slots.push([mx, my, 'w', L0, (T + B) / 2]);
-      }
-      if (!act(l, mx + 1, my)) {
-        seg(R, T, R, B);
-        slots.push([mx, my, 'e', R, (T + B) / 2]);
-      }
+      const cx = (mx * P + 1 + M / 2) * cs;
+      const cy = (my * P + 1 + M / 2) * cs;
+      if (!act(l, mx, my - 1)) slots.push([mx, my, 'n', cx, (my * P + 0.5) * cs]);
+      if (!act(l, mx, my + 1)) slots.push([mx, my, 's', cx, ((my + 1) * P + 0.5) * cs]);
+      if (!act(l, mx - 1, my)) slots.push([mx, my, 'w', (mx * P + 0.5) * cs, cy]);
+      if (!act(l, mx + 1, my)) slots.push([mx, my, 'e', ((mx + 1) * P + 0.5) * cs, cy]);
     }
   }
 
   // Draw doors or optional door hints.
   for (const s of slots) {
     const key = s[0] + ',' + s[1] + ',' + s[2];
-    const has = l.doors.includes(key);
+    const has = l.doors.includes(key) && !(opts.skipDoors && opts.skipDoors.has(key));
     const horiz = s[2] === 'n' || s[2] === 's';
 
     if (has) {
       drawDoor(g, l.doorTypes[key] || '', s[3], s[4], horiz, cs);
     } else if (opts.hint !== undefined) {
       g.save();
-      g.globalAlpha = 0.35;
+      g.globalAlpha = 0.4;
       g.fillStyle = DOOR_STYLE[opts.hint].fill;
       g.strokeStyle = DOOR_STYLE[opts.hint].stroke;
       g.lineWidth = 1.5;
       g.beginPath();
-      g.arc(s[3], s[4], cs * 0.4, 0, 7);
+      g.arc(s[3], s[4], cs * 1.1, 0, 7);
       g.fill();
       if (opts.hint === 'd') g.stroke();
       g.restore();
@@ -645,7 +691,7 @@ function draw(c, l, cs, opts = {}) {
     const [hx, hy] = opts.hover;
     g.strokeStyle = '#d95f35';
     g.lineWidth = 2;
-    g.strokeRect(hx * cs + 1, hy * cs + 1, cs - 2, cs - 2);
+    g.strokeRect(lat(hx) * cs + 1, lat(hy) * cs + 1, cs - 2, cs - 2);
   }
 
   g.restore();
@@ -664,7 +710,7 @@ function fit() {
     12,
     Math.min(
       34,
-      Math.floor(Math.min(aw / (l.mw * M + 1.4), ah / (l.mh * M + 1.4)))
+      Math.floor(Math.min(aw / (l.mw * P + 1 + 1.4), ah / (l.mh * P + 1 + 1.4)))
     )
   );
 }
@@ -677,8 +723,8 @@ function render() {
 
   const l = L();
   const pad = CS * 0.7;
-  cv.width = l.mw * M * CS + pad * 2;
-  cv.height = l.mh * M * CS + pad * 2;
+  cv.width = (l.mw * P + 1) * CS + pad * 2;
+  cv.height = (l.mh * P + 1) * CS + pad * 2;
   ctx.clearRect(0, 0, cv.width, cv.height);
   draw(ctx, l, CS, {
     hover,
@@ -765,14 +811,25 @@ function pos(e) {
   return [(e.clientX - r.left) * k - pad, (e.clientY - r.top) * k - pad];
 }
 
+// Pixel -> data tile. Wall tiles and seams are not paintable (returns null).
+function tileAt(l, px, py, cs) {
+  const i = Math.floor(px / cs);
+  const j = Math.floor(py / cs);
+  if (i < 0 || j < 0 || i % P === 0 || j % P === 0) return null;
+  const mx = Math.floor(i / P);
+  const my = Math.floor(j / P);
+  if (!act(l, mx, my)) return null;
+  return [mx * M + (i % P) - 1, my * M + (j % P) - 1];
+}
+
 function paint(e) {
   const [px, py] = pos(e);
-  const x = Math.floor(px / CS);
-  const y = Math.floor(py / CS);
   const l = L();
-  hover = [x, y];
+  const hit = tileAt(l, px, py, CS);
+  hover = hit;
 
-  if (!isDoorTool(tool) && painting && act(l, Math.floor(x / M), Math.floor(y / M))) {
+  if (!isDoorTool(tool) && painting && hit) {
+    const [x, y] = hit;
     const k = x + ',' + y;
     const erase = e.button === 2 || e.buttons === 2 || tool === 'floor';
     const t = erase ? '' : TOOLS.find(t => t[0] === tool)[3];
@@ -828,7 +885,7 @@ function doorClick(e) {
   const l = L();
   const info = draw(document.createElement('canvas').getContext('2d'), l, CS);
   let best = null;
-  let bd = CS * 1.8;
+  let bd = CS * 4;
 
   for (const s of info.slots) {
     const d = Math.hypot(s[3] - px, s[4] - py);
@@ -1079,8 +1136,8 @@ $('png').onclick = () => {
   const cs = 32;
   const off = document.createElement('canvas');
   const pad = cs * 0.7;
-  const w = l.mw * M * cs + pad * 2;
-  const h = l.mh * M * cs + pad * 2 + 70;
+  const w = (l.mw * P + 1) * cs + pad * 2;
+  const h = (l.mh * P + 1) * cs + pad * 2 + 70;
 
   off.width = w;
   off.height = h;
@@ -1257,19 +1314,21 @@ function rotInfo(l, rot) {
 }
 
 const bmpCache = new Map();
-function roomBitmap(l, rot, cs) {
+function roomBitmap(l, rot, cs, skipDoors) {
   const info = rotInfo(l, rot);
   const key = l.id + '|' + rot + '|' + cs.toFixed(2);
-  const hit = bmpCache.get(key);
+  const custom = skipDoors && skipDoors.size > 0;
+  const hit = custom ? null : bmpCache.get(key);
   if (hit && hit.sig === info.sig) return hit;
 
   const bp = Math.ceil(cs * 1.6);
   const c = document.createElement('canvas');
-  c.width = Math.ceil(info.w * M * cs + bp * 2);
-  c.height = Math.ceil(info.h * M * cs + bp * 2);
-  draw(c.getContext('2d'), info.rl, cs, { pad: bp });
+  c.width = Math.ceil((info.w * P + 1) * cs + bp * 2);
+  c.height = Math.ceil((info.h * P + 1) * cs + bp * 2);
+  draw(c.getContext('2d'), info.rl, cs, { pad: bp, skipDoors: custom ? skipDoors : undefined });
 
   const e = { c, bp, sig: info.sig };
+  if (custom) return e; // one-off bitmap (export), not cached
   if (bmpCache.size > 150) bmpCache.clear();
   bmpCache.set(key, e);
   return e;
@@ -1343,7 +1402,7 @@ function connections(f) {
       if (act(rl, +mx + DIRS[s][0], +my + DIRS[s][1])) return;
       const wx = p.x + +mx;
       const wy = p.y + +my;
-      doors.push({ i, wx, wy, s });
+      doors.push({ i, wx, wy, s, key: d });
       dset.add(wx + ',' + wy + ',' + s);
     });
   });
@@ -1354,8 +1413,10 @@ function connections(f) {
     const [dx, dy] = DIRS[d.s];
     const nx = d.wx + dx;
     const ny = d.wy + dy;
-    const x = d.wx + 0.5 + dx * 0.5;
-    const y = d.wy + 0.5 + dy * 0.5;
+    // Middle of the shared wall tile, centred on the 2-tile door.
+    const mid = (1 + M / 2) / P;
+    const x = dx > 0 ? d.wx + 1 + 0.5 / P : dx < 0 ? d.wx + 0.5 / P : d.wx + mid;
+    const y = dy > 0 ? d.wy + 1 + 0.5 / P : dy < 0 ? d.wy + 0.5 / P : d.wy + mid;
     const other = occ.get(nx + ',' + ny);
 
     let kind = 'open';
@@ -1367,7 +1428,7 @@ function connections(f) {
       if (seen.has(key)) return;
       seen.add(key);
     }
-    list.push({ x, y, kind, room: d.i });
+    list.push({ x, y, kind, room: d.i, key: d.key });
   });
   return list;
 }
@@ -1436,10 +1497,11 @@ function tag(g, x, y, text, fs, bg) {
   return w;
 }
 
-// o: { pad, sel, skip, ghost, conn }
+// o: { pad, sel, skip, ghost, conn, hideDoors, connKinds }
+// hideDoors: don't draw the door art (export shows connection dots instead); connKinds: only draw dots of these kinds
 function drawFloor(g, f, fc, o = {}) {
   const pad = o.pad ?? FPAD;
-  const cs = fc / M;
+  const cs = fc / P; // one floor-grid cell = one module pitch (12 floor tiles + 1 wall tile)
   const gw = f.gw * fc;
   const gh = f.gh * fc;
 
@@ -1474,7 +1536,7 @@ function drawFloor(g, f, fc, o = {}) {
     if (o.skip === i) return;
     const l = roomById(p.rid);
     if (!l) return;
-    const b = roomBitmap(l, p.rot, cs);
+    const b = roomBitmap(l, p.rot, cs, o.hideDoors ? new Set(rotInfo(l, p.rot).rl.doors) : undefined);
     g.drawImage(b.c, p.x * fc - b.bp, p.y * fc - b.bp);
   });
 
@@ -1495,6 +1557,7 @@ function drawFloor(g, f, fc, o = {}) {
     g.lineWidth = 2;
     g.strokeStyle = '#fff';
     connections(f).forEach(c => {
+      if (o.connKinds && !o.connKinds.has(c.kind)) return;
       g.fillStyle = colors[c.kind];
       g.beginPath();
       g.arc(c.x * fc, c.y * fc, r, 0, Math.PI * 2);
@@ -2059,14 +2122,22 @@ $('fpng').onclick = () => {
   const roomLines = wrap(used);
   const foot = 52 + (statLines.length + roomLines.length) * 22 + 16;
 
+  // Lay everything out in logical units, then scale up so the PNG is at least MIN_EXPORT px on both sides.
+  const MIN_EXPORT = 2000;
+  const H = f.gh * fc + pad * 2 + foot;
+  const scale = Math.max(1, MIN_EXPORT / W, MIN_EXPORT / H);
+
   const c = document.createElement('canvas');
-  c.width = W;
-  c.height = f.gh * fc + pad * 2 + foot;
+  c.width = Math.ceil(W * scale);
+  c.height = Math.ceil(H * scale);
   const g = c.getContext('2d');
+  g.scale(c.width / W, c.height / H);
 
   g.fillStyle = '#fff';
-  g.fillRect(0, 0, c.width, c.height);
-  drawFloor(g, f, fc, { pad, sel: -1, conn: false });
+  g.fillRect(0, 0, W, H);
+  // Export shows connection dots instead of the door art; unlinked ones are optional.
+  const kinds = new Set($('fhideDead').checked ? ['ok'] : ['ok', 'wall', 'open']);
+  drawFloor(g, f, fc, { pad, sel: -1, conn: true, hideDoors: true, connKinds: kinds });
 
   const y0 = f.gh * fc + pad * 2;
   g.textAlign = 'left';

@@ -25,11 +25,11 @@
         <input type="text" id="name" placeholder="Name (e.g. Combat)">
         <input type="text" id="note" placeholder="Note (e.g. bridge over void)">
       </section>
-      <section><h3>Modules · 13×13 tiles</h3>
+      <section><h3>Modules · 12×12 tiles + wall</h3>
         <div class="stepper"><span>Width</span><div><button id="wm">−</button><b id="wv"></b><button id="wp">+</button></div></div>
         <div class="stepper"><span>Height</span><div><button id="hm">−</button><b id="hv"></b><button id="hp">+</button></div></div>
         <div class="mods" id="mods"></div>
-        <div class="hint">Click a module to enable or disable it (L-shaped rooms).</div>
+        <div class="hint">Click a module to enable or disable it (L-shaped rooms). Walls are real tiles (1 thick); rooms side by side share them.</div>
       </section>
     </div>
     <div class="foot">
@@ -58,6 +58,7 @@
       </section>
     </div>
     <div class="foot">
+      <label class="chk"><input type="checkbox" id="fhideDead" checked> Hide unlinked doors in export</label>
       <button class="primary" id="fpng">Export floor (PNG)</button>
       <div class="row"><button id="fSaveJson">Save JSON</button><button id="fLoadJson">Load JSON</button></div>
     </div>
